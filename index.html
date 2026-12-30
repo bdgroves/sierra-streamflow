@@ -641,7 +641,7 @@ function renderReview(stations, H, wy){
   const hi = H.stations["11264500"]?.annual?.[last];
   document.getElementById("review-note").textContent = hi
     ? `At Happy Isles, with no dams above it, WY${last} came in at ${hi.pct_median}% of a median year. ` +
-      `Medians are over water years 1981–${last}, except Grand Canyon, which has complete years only from 2008. Dam-controlled gages (▲) reflect release schedules as much as weather.`
+      `Medians are over water years 1981–${last}, except Grand Canyon, whose record starts in October 2006 and so has complete water years only from 2008. Dam-controlled gages (▲) reflect release schedules as much as weather.`
     : "";
 }
 

@@ -2,7 +2,7 @@
 """
 Sierra Streamflow Monitor — USGS data fetcher (stdlib only)
 
-Every run (hourly, GitHub Actions):
+Every run (scheduled hourly; GitHub Actions actually starts it a few times a day):
   • last 7 days of 15-minute discharge and stage   → current flow, deltas, storm-pulse chart
   • daily means for the current and previous water year
   • where today's flow sits against every day like it since 1980 (percentile class)
@@ -10,13 +10,15 @@ Every run (hourly, GitHub Actions):
 When the cached record is missing a completed water year, or once a week:
   • the full daily record since Oct 1980 for each gage → data/history/<site>.json
   • per-day-of-year percentile bands, per-water-year runoff, peak and timing
-  • NOAA's Oceanic Niño Index, to set each water year's ENSO phase
+  • NOAA's Oceanic Niño Index (ONI), to set each water year's ENSO phase, and the
+    Relative ONI (RONI), which has been NOAA's official index since February 2026
 
 Sources
   USGS Water Data APIs (api.waterdata.usgs.gov), which replace the legacy
   WaterServices (waterservices.usgs.gov) that USGS is decommissioning in the
   first quarter of 2027. The legacy service is kept as a fallback until then.
   NOAA CPC ONI: https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
+  NOAA CPC RONI: https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt
 
 Outputs
   data/processed/streamflow.json   small, loaded first: current conditions
@@ -41,8 +43,11 @@ from zoneinfo import ZoneInfo
 # ── Station registry ─────────────────────────────────────────────────────────
 # Coordinates, elevations (ft, NAVD88) and drainage areas (sq mi) are USGS's own
 # site metadata, checked against the site service on 2026-10-01. The earlier
-# hand-typed values had Grand Canyon and Big Creek several miles off, and the
-# valley gages hundreds of feet too high.
+# hand-typed values had Grand Canyon and Big Creek several miles off, Grand Canyon
+# about 1,600 ft and Big Creek 470 ft too low, Hetch Hetchy 410 ft and La Grange 260 ft too high.
+# elev_ft is the gage's own zero (what its stage is measured from), not the water or
+# the ground: at Modesto the zero is near sea level and the river runs about 37 ft above it.
+# Records start in October 1980 here, except Grand Canyon, which USGS began in October 2006.
 # regulated: flow is set by dam releases upstream, not by the weather.
 STATIONS = [
     {"id": "11264500", "name": "Merced R at Happy Isles Bridge, Yosemite", "short": "Happy Isles",  "river": "Merced",     "elev_ft": 4020, "drain_sqmi": 181,  "lat": 37.7313, "lon": -119.5590, "regulated": False,
@@ -69,6 +74,7 @@ API = "https://api.waterdata.usgs.gov/ogcapi/v0"
 LEGACY_IV = "https://waterservices.usgs.gov/nwis/iv/"
 LEGACY_DV = "https://waterservices.usgs.gov/nwis/dv/"
 ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
+RONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt"
 API_KEY = os.environ.get("USGS_API_KEY", "").strip()   # optional; raises the anonymous rate limit
 RATE = {}                                     # last X-RateLimit-* headers seen from the Water Data API
 
@@ -282,7 +288,7 @@ def annual(wys):
 
 
 def classify(value, band):
-    """USGS WaterWatch-style class for a flow against that day's percentiles."""
+    """Class for a flow against that day's percentiles, with the breaks USGS's WaterWatch used."""
     if value is None or not band:
         return None, None
     mn, p10, p25, p50, p75, p90, mx = band
@@ -316,18 +322,22 @@ def classify(value, band):
 
 
 # ── ENSO ─────────────────────────────────────────────────────────────────────
-def fetch_oni():
-    """{water_year: DJF ONI} plus the latest 3-month value."""
-    txt = get(ONI_URL, raw=True)
+def fetch_oni(url=ONI_URL):
+    """{water_year: DJF index} plus the latest 3-month value.
+
+    The ONI file has four columns (season, year, total, anomaly); RONI has three."""
+    txt = get(url, raw=True)
     djf, latest = {}, None
     for line in txt.splitlines()[1:]:
         parts = line.split()
-        if len(parts) != 4:
+        if len(parts) not in (3, 4):
             continue
-        seas, yr, _, anom = parts[0], int(parts[1]), parts[2], float(parts[3])
+        seas, yr, anom = parts[0], int(parts[1]), float(parts[-1])
         latest = {"season": seas, "year": yr, "oni": anom}
         if seas == "DJF":
             djf[yr] = anom                 # DJF 1998 = the winter of water year 1998
+    if not djf or not latest:
+        raise ValueError(f"nothing readable in {url}")
     return djf, latest
 
 
@@ -506,6 +516,14 @@ def main():
             djf = {int(k): v for k, v in h.get("enso", {}).get("djf", {}).items()}
             oni_latest = h.get("enso", {}).get("latest")
 
+    try:
+        roni_djf, roni_latest = fetch_oni(RONI_URL)
+        roni = {"djf": {str(k): v for k, v in sorted(roni_djf.items())}, "latest": roni_latest}
+    except Exception as e:
+        print(f"  [warn] RONI: {e}", file=sys.stderr)
+        old = OUT / "history.json"
+        roni = json.loads(old.read_text()).get("enso", {}).get("roni") if old.exists() else None
+
     prev_full = {}
     if prev_path.exists():
         try:
@@ -565,7 +583,7 @@ def main():
                    "api_key": bool(API_KEY), "rate_limit": RATE.get("X-RateLimit-Limit"),
                    "rate_remaining": RATE.get("X-RateLimit-Remaining")},
         "enso": {"latest": oni_latest, "phase": enso_phase(oni_latest["oni"]) if oni_latest else None,
-                 "outlook": outlook},
+                 "roni": (roni or {}).get("latest"), "outlook": outlook},
         "storm": storm_check(stations),
         "stations": stations,
     }
@@ -588,7 +606,7 @@ def main():
             "generated_at": out["generated_at"], "record": out["record"],
             "enso": {"djf": {str(k): v for k, v in sorted(djf.items())},
                      "phase": {str(k): enso_phase(v) for k, v in sorted(djf.items())},
-                     "latest": oni_latest},
+                     "latest": oni_latest, "roni": roni},
             "stations": {**old, **hist_out},
         }
         same = False

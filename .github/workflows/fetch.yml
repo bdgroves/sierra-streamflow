@@ -2,7 +2,7 @@ name: Fetch Sierra Streamflow Data
 
 on:
   schedule:
-    - cron: '0 * * * *'   # every hour on the hour
+    - cron: '23 * * * *'  # hourly, off the top of the hour; GitHub still drops many of these (1 to 6 runs a day in December 2026)
   workflow_dispatch:        # manual trigger
 
 permissions:
@@ -63,14 +63,14 @@ jobs:
             echo "Storm-watch issue for WY${wy} already exists"; exit 0
           fi
           {
-            echo "The hourly job flagged the first storm of water year ${wy} on gages with no dams above them:"
+            echo "The scheduled job flagged the first storm of water year ${wy} on gages with no dams above them:"
             echo
             grep '^- ' storm.txt
             echo
             echo "Worth a look at https://brooksgroves.com/sierra-streamflow/ while it's happening:"
             echo "- Do Happy Isles and Big Creek get a sensible percentile label (above / much above normal)?"
             echo "- Does the 7-day chart show the rise cleanly, and does the red water-year line climb out of the bands?"
-            echo "- Does the page still say \"quiet hour\" anywhere it shouldn't? (The job should be committing every hour during a storm.)"
+            echo "- Does the page still say \"quiet hour\" anywhere it shouldn't? (During a storm the job should commit on every run, which GitHub starts a few times a day.)"
             echo
             echo "_Opened automatically by the fetch workflow; it opens one of these per water year._"
           } > body.md

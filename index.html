@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sierra Streamflow Monitor</title>
 <link rel="canonical" href="https://brooksgroves.com/sierra-streamflow/">
-<meta name="description" content="Hourly flow from eight USGS gages on Sierra Nevada rivers, with each day measured against every year since 1981.">
+<meta name="description" content="Hourly flow from eight USGS gages on Sierra Nevada rivers, with each day measured against every year on record since 1981.">
 <meta property="og:url" content="https://brooksgroves.com/sierra-streamflow/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Sierra Streamflow Monitor">
-<meta property="og:description" content="Hourly flow from eight USGS gages on Sierra Nevada rivers, with each day measured against every year since 1981.">
+<meta property="og:description" content="Hourly flow from eight USGS gages on Sierra Nevada rivers, with each day measured against every year on record since 1981.">
 <meta property="og:image" content="https://brooksgroves.com/images/features/streamflow.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -339,7 +339,7 @@ table.review{width:100%;border-collapse:collapse;font-family:'Roboto Condensed',
   <div class="header-left">
     <div class="eyebrow">🏔 Sierra Nevada · California</div>
     <h1 class="site-title">Sierra <em>Streamflow</em></h1>
-    <p class="site-sub">Hourly discharge from eight USGS gages · each day measured against every year since 1981</p>
+    <p class="site-sub">Hourly discharge from eight USGS gages · each day measured against every year on record since 1981</p>
   </div>
   <div class="update-badge">
     <div class="pulse"></div>
@@ -391,7 +391,7 @@ table.review{width:100%;border-collapse:collapse;font-family:'Roboto Condensed',
     <div class="map-title">Gage Locations</div>
     <div id="watershed-map"></div>
     <div class="map-legend" id="map-legend"></div>
-    <div class="map-note">Percentile of today's flow among every same date since 1981. ▲ = flow set by dam releases.</div>
+    <div class="map-note">Percentile of the latest flow among the same dates (±3 days) since 1981; Grand Canyon's record only starts in October 2006. ▲ = flow set by dam releases.</div>
   </div>
 
   <!-- RIGHT COLUMN (high country / headwaters) -->
@@ -435,16 +435,18 @@ table.review{width:100%;border-collapse:collapse;font-family:'Roboto Condensed',
 <footer class="site-footer">
   <p>Data: <a href="https://waterdata.usgs.gov/" target="_blank">USGS Water Data for the Nation</a> (Water Data APIs) ·
      ENSO: <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml" target="_blank">NOAA Climate Prediction Center</a> ·
-     Updated hourly via GitHub Actions · Record: <span id="f-hist">—</span><br>
+     Updated a few times a day via GitHub Actions · Record: <span id="f-hist">—</span><br>
      <span id="f-health"></span>
-     · Map © <a href="https://www.esri.com/" target="_blank">Esri</a></p>
+     · Map © <a href="https://www.esri.com/" target="_blank">Esri</a><br>
+     A hobby project, not a flood warning. Recent USGS readings are provisional and can be hours old here. For flood warnings, go to the
+     <a href="https://www.weather.gov/" target="_blank">National Weather Service</a> and its <a href="https://www.cnrfc.noaa.gov/" target="_blank">California Nevada River Forecast Center</a>.</p>
   <p>Tuolumne · Merced · Stanislaus · Big Creek</p>
 </footer>
 
 </div><!-- /page -->
 
 <script>
-/* ── Status classes: percentile of today's flow among the same date since 1981 (USGS WaterWatch style) ── */
+/* ── Status classes: percentile of today's flow among the same date since 1981 (the breaks USGS WaterWatch used) ── */
 const CLASSES = {
   RECORD_LOW:  {c:"#7A1F0E", label:"Record low"},
   MUCH_BELOW:  {c:"#A84B2A", label:"Much below normal", range:"< 10th"},
@@ -559,7 +561,7 @@ function buildFullCard(st){
     </div>
     <div class="scard-chart-wrap"><canvas id="${cid}" style="width:100%;height:100%;"></canvas></div>
     <div class="scard-footer">
-      <span class="scard-time">${esc(st.last_update || "—")} · USGS ${st.id} · ${fmtN(st.elev_ft)} ft · ${fmtN(st.drain_sqmi)} sq mi${st.stale ? " · ⚠ not updated: " + esc(st.error || "") : ""}</span>
+      <span class="scard-time">${esc(st.last_update || "—")} · USGS ${st.id} · gage zero at ${fmtN(st.elev_ft)} ft · ${fmtN(st.drain_sqmi)} sq mi${st.stale ? " · ⚠ not updated: " + esc(st.error || "") : ""}</span>
       ${st.usgs_url ? `<a class="scard-link" href="${st.usgs_url}" target="_blank">USGS →</a>` : ""}
     </div>`;
   requestAnimationFrame(() => {
@@ -639,7 +641,7 @@ function renderReview(stations, H, wy){
   const hi = H.stations["11264500"]?.annual?.[last];
   document.getElementById("review-note").textContent = hi
     ? `At Happy Isles, with no dams above it, WY${last} came in at ${hi.pct_median}% of a median year. ` +
-      `Medians are over water years 1981–${last}. Dam-controlled gages (▲) reflect release schedules as much as weather.`
+      `Medians are over water years 1981–${last}, except Grand Canyon, which has complete years only from 2008. Dam-controlled gages (▲) reflect release schedules as much as weather.`
     : "";
 }
 
@@ -677,11 +679,21 @@ function renderEnso(H, S){
   const sMax = strong.reduce((a, b) => site.annual[b].pct_median > site.annual[a].pct_median ? b : a, strong[0]);
   const sMin = strong.reduce((a, b) => site.annual[b].pct_median < site.annual[a].pct_median ? b : a, strong[0]);
   const latest = H.enso.latest;
+  if (!strong.length) return;
+  // the weaker El Niños, and how NOAA's newer Relative ONI would sort the strong ones
+  const weak = grp(p => /^(weak|moderate) El Niño/.test(p));
+  const R = H.enso.roni, sign = v => (v > 0 ? "+" : "") + v;
+  const rStrong = R?.djf ? years.filter(y => R.djf[y] >= 1.5) : [];
+  const rWeak = R?.djf ? years.filter(y => R.djf[y] >= 0.5 && R.djf[y] < 1.5) : [];
+  const gone = strong.filter(y => R?.djf && !rStrong.includes(y)), added = rStrong.filter(y => !strong.includes(y));
+  const strongMed = med(strong.map(y => site.annual[y].pct_median)), others = years.filter(y => !strong.includes(y));
+  const lean = strongMed > med(others.map(y => site.annual[y].pct_median)) ? "leans wet" : "doesn't lean wet";
+  const topNino = top.filter(y => / El Niño/.test(ph[y] || "")).length;
   document.getElementById("enso-prose").innerHTML = `
-    <p>The Oceanic Niño Index reached <b>${latest ? (latest.oni > 0 ? "+" : "") + latest.oni : "—"}</b> for ${latest ? latest.season + " " + latest.year : ""}.${O ? ` NOAA's latest outlook${O.issued ? `, issued ${esc(O.issued)}` : ""}: <b>${esc(O.status)}</b>. ${esc(O.synopsis)} <a href="${O.url}" target="_blank" style="color:#4AACBF">Read it ↗</a>` : ""}</p>
-    <p>At ${esc(name)}, the strong and very strong El Niño winters since 1981 produced: ${list}. Their median is <b>${med(strong.map(y => site.annual[y].pct_median))}%</b> of a typical year, against ${med(nina.map(y => site.annual[y].pct_median))}% for La Niña years and ${med(neutral.map(y => site.annual[y].pct_median))}% for neutral ones.</p>
-    <p>So the record leans wet, but not reliably. The wettest of those winters, <b>${sMax}</b>, ran ${site.annual[sMax].pct_median}% of normal; the driest, <b>${sMin}</b>, only ${site.annual[sMin].pct_median}%. The five biggest years here (${top.map(y => `${y} <span style="color:#C8A87A">${(ph[y] || "").replace(" El Niño", " Niño")}</span>`).join(", ")}) are not all El Niño years. The central Sierra sits near the hinge between the wetter south and the drier north that El Niño tends to bring.</p>
-    <p style="font-size:11px;color:#C8A87A">Phase is the December–February ONI for each water year (≥2.0 very strong, 1.5–2.0 strong). Only gages with no dams above them are shown.</p>`;
+    <p>The Oceanic Niño Index reached <b>${latest ? sign(latest.oni) : "—"}</b> for ${latest ? latest.season + " " + latest.year : ""}${R?.latest && latest && R.latest.season === latest.season && R.latest.year === latest.year ? `, or ${sign(R.latest.oni)} on the Relative ONI, NOAA's official index since February 2026` : ""}.${O ? ` NOAA's latest outlook${O.issued ? `, issued ${esc(O.issued)}` : ""}: <b>${esc(O.status)}</b>. ${esc(O.synopsis)} <a href="${O.url}" target="_blank" style="color:#4AACBF">Read it ↗</a>` : ""}</p>
+    <p>At ${esc(name)}, the strong and very strong El Niño winters since 1981 produced: ${list}. Their median is <b>${strongMed}%</b> of a typical year, against ${med(weak.map(y => site.annual[y].pct_median))}% for the weaker El Niños, ${med(nina.map(y => site.annual[y].pct_median))}% for La Niña years and ${med(neutral.map(y => site.annual[y].pct_median))}% for neutral ones.</p>
+    <p>So the record ${lean}, but not reliably, and ${strong.length} winters is a small sample. The wettest of those winters, <b>${sMax}</b>, ran ${site.annual[sMax].pct_median}% of the median; the driest, <b>${sMin}</b>, only ${site.annual[sMin].pct_median}%. The five biggest years here (${top.map(y => `${y} <span style="color:#C8A87A">${(ph[y] || "").replace(" El Niño", " Niño")}</span>`).join(", ")}) ${topNino === top.length ? "are all El Niño years" : "are not all El Niño years"}. The central Sierra sits near the hinge between the wetter south and the drier north that El Niño tends to bring.</p>
+    <p style="font-size:11px;color:#C8A87A">Phase is the December–February ONI for each water year (≥2.0 very strong, 1.5–2.0 strong). ${rStrong.length ? `On the Relative ONI, ${gone.length ? gone.join(" and ") + (gone.length > 1 ? " drop" : " drops") + " below strong" : "the same winters count as strong"}${added.length ? ", and " + added.join(" and ") + (added.length > 1 ? " join" : " joins") + " the list" : ""}, and the weaker El Niños' median is ${med(rWeak.map(y => site.annual[y].pct_median))}%. ` : ""}Only gages with no dams above them are shown.</p>`;
 }
 
 function renderTiming(H){
@@ -690,6 +702,8 @@ function renderTiming(H){
   const n = pts.length, mx = pts.reduce((s, p) => s + p.x, 0) / n, my = pts.reduce((s, p) => s + p.y, 0) / n;
   const b = pts.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / pts.reduce((s, p) => s + (p.x - mx) ** 2, 0);
   const x0 = pts[0].x, x1 = pts[n - 1].x;
+  const sse = pts.reduce((s, p) => s + (p.y - my - b * (p.x - mx)) ** 2, 0);
+  const t = b / Math.sqrt(sse / (n - 2) / pts.reduce((s, p) => s + (p.x - mx) ** 2, 0));   // slope over its standard error
   if (charts.timing) charts.timing.destroy();
   charts.timing = new Chart(document.getElementById("timing-chart").getContext("2d"), {type:"scatter",
     data:{datasets:[
@@ -702,7 +716,7 @@ function renderTiming(H){
   const total = Math.round(b * (x1 - x0));
   document.getElementById("timing-prose").innerHTML = `
     <p>Each dot is a water year: the day by which half of that year's water had flowed past Happy Isles. In a snow-fed river that date tracks the melt, so it moves with spring heat and with how much fell as snow rather than rain.</p>
-    <p>The trend line moves <b>${Math.abs(b * 10).toFixed(1)} days ${b < 0 ? "earlier" : "later"} per decade</b>, about ${Math.abs(total)} days over ${x1 - x0} years. Year-to-year swings are much bigger than the trend, so read it as a lean, not a rule.</p>
+    <p>The trend line moves <b>${Math.abs(b * 10).toFixed(1)} days ${b < 0 ? "earlier" : "later"} per decade</b>, about ${Math.abs(total)} days over ${x1 - x0} years. Year-to-year swings are much bigger than the trend, so read it as a lean, not a rule${Math.abs(t) < 2 ? "; on one river and " + n + " years, it could still be chance" : ""}.</p>
     <p style="font-size:11px;color:#C8A87A">Dots are coloured by ENSO phase. WY${x1}: ${doyLabel(site.annual[x1].half_doy)}.</p>`;
 }
 
@@ -738,7 +752,7 @@ async function init(){
   document.getElementById("enso-text").innerHTML = L
     ? `${L.oni >= 0.5 ? "<b>El Niño conditions</b>" : L.oni <= -0.5 ? "<b>La Niña conditions</b>" : "ENSO-neutral"} in the ${L.season} ${L.year} Oceanic Niño Index. ` +
       (O ? `<b>${esc(O.status)}</b>${O.issued ? ` (NOAA, ${esc(O.issued)})` : ""}: ${esc(O.synopsis)} ` : "") +
-      `Big El Niños have brought the Sierra its floods, and also a dry year.`
+      `Since 1981, big El Niños have brought the Merced one of its wettest years, and also a dry one.`
     : "ENSO data unavailable.";
 
   // summary
